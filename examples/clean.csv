@@ -1,0 +1,11 @@
+ID,Team,Title,Description,Status,Estimate,Priority,Project,Creator,Assignee,Labels,Cycle Number,Cycle Name,Cycle Start,Cycle End,Created,Updated,Started,Triaged,Completed,Canceled,Archived,Due Date,Parent issue,SLA Status
+ENG-201,Engineering,Design homepage hero,Users land on the home page.,In Progress,3,High,Website,Ana Ruiz,Sara Kim,design,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-10,,
+ENG-202,Engineering,Write homepage copy,Users land on the home page.,Todo,2,Medium,Website,Ana Ruiz,Tom Reed,copy,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-12,ENG-201,
+ENG-203,Engineering,Homepage hero illustration,Users land on the home page.,In Review,5,High,Website,Ana Ruiz,Maya Chen,design,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-08,,
+ENG-204,Engineering,Set up staging site,Users land on the home page.,Done,3,High,Website,Ana Ruiz,Maya Chen,infra,11,Cycle 11,2026-11-30,2026-12-13,2026-11-20,2026-12-10,2026-11-21,2026-11-20,2026-12-10,,,2026-12-12,,
+ENG-205,Engineering,Migrate blog posts,Users land on the home page.,Done,3,High,Website,Ana Ruiz,Sara Kim,content,11,Cycle 11,2026-12-07,2026-12-20,2026-11-25,2026-12-15,2026-12-01,2026-11-25,2026-12-15,,,2026-12-18,,
+ENG-206,Engineering,Plan launch email,Users land on the home page.,Todo,2,Medium,Website,Ana Ruiz,Maya Chen,marketing,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-05,,
+ENG-207,Engineering,Audit checkout flow,Users land on the home page.,Backlog,2,Low,Mobile,Ana Ruiz,Ana Ruiz,checkout,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-15,,
+ENG-208,Engineering,Fix push notifications,Users land on the home page.,In Progress,3,Urgent,Mobile,Ana Ruiz,Tom Reed,mobile,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-23,2026-12-16,2026-12-15,,,,2026-12-30,,
+ENG-209,Engineering,Publish release notes,Users land on the home page.,Done,3,High,Mobile,Ana Ruiz,Ana Ruiz,release,11,Cycle 11,2026-12-07,2026-12-22,2026-12-01,2026-12-20,2026-12-02,2026-12-01,2026-12-20,,,2026-12-21,,
+ENG-210,Engineering,Book user interviews,Users land on the home page.,Triage,1,Medium,Mobile,Ana Ruiz,Sara Kim,research,12,Cycle 12,2026-12-14,2026-12-28,2026-12-22,2026-12-23,,,,,,2027-01-20,,

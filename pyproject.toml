@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "linear-issue-doctor"
+version = "1.0.0"
+description = "Offline auditor for a Linear issue CSV export: stale, unassigned, unestimated and no-priority open issues, overdue and urgent-stale work, past-cycle leftovers, duplicate issue ids and titles, label case variants, breached SLAs, and status and date contradictions"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+linear-issue-doctor = "linear_issue_doctor:main_entry"
+
+[tool.setuptools]
+py-modules = ["linear_issue_doctor"]

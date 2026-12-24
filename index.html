@@ -1,0 +1,1782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linear Issue Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+input[type=text],input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.checks{display:flex;flex-wrap:wrap;gap:16px;margin-top:10px}
+.checks label{margin:0;font-weight:400}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Linear Issue Doctor</h1><p>Audit a Linear issue CSV export offline: duplicate issue ids and titles, stale, very old, unassigned, unestimated and no-priority open issues, overdue and urgent-stale work, past-cycle leftovers, breached SLAs, and status and date contradictions.</p></div></header>
+<main><div class="card">
+<label for="file">Input CSV file</label>
+<input type="file" id="file" accept=".csv,text/csv">
+<label for="input">Or paste the Linear issue CSV export</label>
+<textarea id="input" spellcheck="false" placeholder="Paste a Linear issue CSV export here, drop a CSV file on this box, or load the sample."></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-format">Output <span class="hint">(--format)</span></label><select id="opt-format"><option value="text">Text</option><option value="json">JSON</option><option value="csv">CSV</option></select></div>
+<div><label for="opt-as-of">As of <span class="hint">(--as-of)</span></label><input type="text" id="opt-as-of" placeholder="YYYY-MM-DD"></div>
+<div><label for="opt-stale-days">Stale days <span class="hint">(--stale-days)</span></label><input type="text" id="opt-stale-days" value="30"></div>
+<div><label for="opt-fail-on">Fail on <span class="hint">(--fail-on)</span></label><select id="opt-fail-on"><option value="error">Error</option><option value="warning">Warning</option><option value="never">Never</option></select></div>
+<div><label for="opt-max">Max examples <span class="hint">(--max-examples)</span></label><input type="number" id="opt-max" step="1" value="5"></div>
+</div>
+<div class="checks">
+<label><input type="checkbox" id="opt-json"> JSON (--json)</label>
+<label><input type="checkbox" id="opt-check"> Check (--check)</label>
+<label><input type="checkbox" id="opt-strict"> Strict (--strict)</label>
+<label><input type="checkbox" id="opt-verbose"> Verbose (--verbose)</label>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="download" type="button">Download report</button></div>
+<p class="hint">The report above matches the CLI output exactly. In the CLI, --json is a shortcut for --format json, while --check, --strict and --fail-on only set the exit code, so they never change the printed report. An empty option field means the CLI default, and an empty as-of date means today. The sample loads with --as-of 2026-12-24 so its numbers match the README.</p>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/linear-issue-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// Pure logic port of linear_issue_doctor.py. No DOM access
+// in this block.
+var PY_WS_CLASS = "\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+var PY_STRIP_RE = new RegExp("^[" + PY_WS_CLASS + "]+|[" + PY_WS_CLASS + "]+$", "g");
+var PY_WS_RUN_RE = new RegExp("[" + PY_WS_CLASS + "]+", "g");
+function pyStrip(s) { return String(s).replace(PY_STRIP_RE, ""); }
+function pySplitWs(s) {
+  return String(s).split(PY_WS_RUN_RE).filter(function (p) { return p !== ""; });
+}
+function cpLen(s) { return Array.from(String(s)).length; }
+function cpSlice(s, n) { return Array.from(String(s)).slice(0, n).join(""); }
+function cmpPyStr(a, b) {
+  var aa = Array.from(String(a)), bb = Array.from(String(b));
+  var n = Math.min(aa.length, bb.length);
+  for (var i = 0; i < n; i++) {
+    var ca = aa[i].codePointAt(0), cb = bb[i].codePointAt(0);
+    if (ca !== cb) return ca < cb ? -1 : 1;
+  }
+  return aa.length === bb.length ? 0 : (aa.length < bb.length ? -1 : 1);
+}
+function padRightCp(s, width) {
+  s = String(s);
+  var missing = width - cpLen(s);
+  return missing > 0 ? s + " ".repeat(missing) : s;
+}
+function padLeftCp(s, width) {
+  s = String(s);
+  var missing = width - cpLen(s);
+  return missing > 0 ? " ".repeat(missing) + s : s;
+}
+var NON_PRINTABLE_RE = /[\p{C}\p{Z}]/u;
+function hexPad(cp, w) { var h = cp.toString(16); while (h.length < w) h = "0" + h; return h; }
+function pyRepr(s) {
+  s = String(s);
+  var quote = "'";
+  if (s.indexOf("'") >= 0 && s.indexOf('"') < 0) quote = '"';
+  var out = quote;
+  for (const ch of s) {
+    var cp = ch.codePointAt(0);
+    if (ch === quote || ch === "\\") out += "\\" + ch;
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (cp === 0x20 || !NON_PRINTABLE_RE.test(ch)) out += ch;
+    else if (cp < 0x100) out += "\\x" + hexPad(cp, 2);
+    else if (cp < 0x10000) out += "\\u" + hexPad(cp, 4);
+    else out += "\\U" + hexPad(cp, 8);
+  }
+  return out + quote;
+}
+function UsageError(message) { var e = new Error(message); e.isUsageError = true; return e; }
+function pyJsonEscape(s) {
+  var out = '"';
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i), ch = s[i];
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (ch === "\b") out += "\\b";
+    else if (ch === "\f") out += "\\f";
+    else if (c < 0x20 || c > 0x7e) {
+      var hex = c.toString(16);
+      while (hex.length < 4) hex = "0" + hex;
+      out += "\\u" + hex;
+    } else out += ch;
+  }
+  return out + '"';
+}
+function PyFloat(v) { return { __pyFloat: v }; }
+function pyFloatRepr(v) {
+  if (Number.isNaN(v)) return "nan";
+  if (v === Infinity) return "inf";
+  if (v === -Infinity) return "-inf";
+  if (v === 0) return Object.is(v, -0) ? "-0.0" : "0.0";
+  var sign = v < 0 ? "-" : "";
+  var expText = Math.abs(v).toExponential();
+  var ePos = expText.indexOf("e");
+  var mantissa = expText.slice(0, ePos);
+  var exp = parseInt(expText.slice(ePos + 1), 10);
+  var digits = mantissa.replace(".", "");
+  if (exp < -4 || exp >= 16) {
+    var mant = digits.charAt(0) +
+      (digits.length > 1 ? "." + digits.slice(1) : "");
+    var expDigits = String(Math.abs(exp));
+    if (expDigits.length < 2) expDigits = "0" + expDigits;
+    return sign + mant + "e" + (exp < 0 ? "-" : "+") + expDigits;
+  }
+  var intDigits = exp + 1;
+  if (intDigits <= 0)
+    return sign + "0." + "0".repeat(-intDigits) + digits;
+  if (digits.length <= intDigits)
+    return sign + digits + "0".repeat(intDigits - digits.length) + ".0";
+  return sign + digits.slice(0, intDigits) + "." + digits.slice(intDigits);
+}
+function pyJson(value, ind) {
+  var pad = " ".repeat(ind), pad2 = " ".repeat(ind + 2);
+  if (value === null || value === undefined) return "null";
+  if (value === true) return "true";
+  if (value === false) return "false";
+  if (typeof value === "object" && "__pyFloat" in value) {
+    var fv = value.__pyFloat;
+    if (Number.isNaN(fv)) return "NaN";
+    if (fv === Infinity) return "Infinity";
+    if (fv === -Infinity) return "-Infinity";
+    return pyFloatRepr(fv);
+  }
+  if (typeof value === "number" || typeof value === "bigint")
+    return String(value);
+  if (typeof value === "string") return pyJsonEscape(value);
+  if (Array.isArray(value)) {
+    if (!value.length) return "[]";
+    return "[\n" + value.map(function (item) {
+      return pad2 + pyJson(item, ind + 2);
+    }).join(",\n") + "\n" + pad + "]";
+  }
+  var keys = value instanceof Map ? Array.from(value.keys())
+                                  : Object.keys(value);
+  if (!keys.length) return "{}";
+  return "{\n" + keys.map(function (k) {
+    var v = value instanceof Map ? value.get(k) : value[k];
+    return pad2 + pyJsonEscape(k) + ": " + pyJson(v, ind + 2);
+  }).join(",\n") + "\n" + pad + "}";
+}
+
+// Datetimes keep their wall clock parts (what strftime and
+// .date() see) plus epochUs, the instant in microseconds,
+// so timezone offsets compare the way Python compares them.
+function daysFromCivil(y, m, d) {
+  var yy = m <= 2 ? y - 1 : y;
+  var era = Math.floor(yy / 400);
+  var yoe = yy - era * 400;
+  var mp = m > 2 ? m - 3 : m + 9;
+  var doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+  var doe = yoe * 365 + Math.floor(yoe / 4) -
+    Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+function civilFromDays(z) {
+  var zz = z + 719468;
+  var era = Math.floor(zz / 146097);
+  var doe = zz - era * 146097;
+  var yoe = Math.floor((doe - Math.floor(doe / 1460) +
+    Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  var y = yoe + era * 400;
+  var doy = doe - (365 * yoe + Math.floor(yoe / 4) -
+    Math.floor(yoe / 100));
+  var mp = Math.floor((5 * doy + 2) / 153);
+  var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  var m = mp < 10 ? mp + 3 : mp - 9;
+  return [m <= 2 ? y + 1 : y, m, d];
+}
+function makeDateTime(y, mo, d, h, mi, s, us, offsetUs) {
+  h = h || 0; mi = mi || 0; s = s || 0; us = us || 0;
+  offsetUs = offsetUs || 0;
+  if (y < 1 || y > 9999 || mo < 1 || mo > 12 || d < 1)
+    return null;
+  var leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  var dim = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30,
+             31, 30, 31];
+  if (d > dim[mo - 1]) return null;
+  if (h > 23 || mi > 59 || s > 59 || us > 999999) return null;
+  var days = daysFromCivil(y, mo, d);
+  return { y: y, mo: mo, d: d, h: h, mi: mi, s: s, us: us,
+           days: days,
+           epochUs: ((days * 86400 + h * 3600 + mi * 60 + s) *
+                     1000000 + us) - offsetUs };
+}
+function pad2(n) { return (n < 10 ? "0" : "") + n; }
+function padYear(y) {
+  var t = String(y);
+  while (t.length < 4) t = "0" + t;
+  return t;
+}
+function isoDay(dt) {
+  // Python strftime %Y does not zero pad years under 1000.
+  return dt.y + "-" + pad2(dt.mo) + "-" + pad2(dt.d);
+}
+function fmtDayTime(dt) {
+  return isoDay(dt) + " " + pad2(dt.h) + ":" + pad2(dt.mi);
+}
+function diffDays(a, b) {
+  // Python timedelta.days floors toward negative infinity.
+  return Math.floor((a.epochUs - b.epochUs) / 86400000000);
+}
+function isoCalendarDays(days) {
+  var dow = ((days + 3) % 7 + 7) % 7 + 1;
+  var thursday = days + (4 - dow);
+  var isoYear = civilFromDays(thursday)[0];
+  var jan1 = daysFromCivil(isoYear, 1, 1);
+  var week = Math.floor((thursday - jan1) / 7) + 1;
+  return [isoYear, week];
+}
+
+var MONTHS_SHORT = ["jan", "feb", "mar", "apr", "may", "jun",
+                    "jul", "aug", "sep", "oct", "nov", "dec"];
+var MONTHS_LONG = ["january", "february", "march", "april",
+                   "may", "june", "july", "august",
+                   "september", "october", "november",
+                   "december"];
+var TIMESTAMP_FORMATS = [
+  "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M",
+  "%Y-%m-%d", "%d/%b/%y %I:%M %p", "%d/%b/%Y %I:%M %p",
+  "%d/%b/%y %H:%M", "%d/%b/%Y %H:%M", "%d/%b/%y", "%d/%b/%Y",
+  "%d %b %Y %H:%M", "%d %b %Y", "%b %d %Y %I:%M %p",
+  "%b %d %Y %H:%M", "%b %d %Y", "%B %d %Y %I:%M %p",
+  "%B %d %Y", "%d %B %Y", "%Y/%m/%d %H:%M", "%Y/%m/%d",
+  "%d/%m/%Y %H:%M", "%m/%d/%Y %H:%M", "%d/%m/%Y", "%m/%d/%Y",
+  "%d-%m-%Y", "%m-%d-%Y"
+];
+
+function parseIsoTime(rest) {
+  // Time part after the date separator, with an optional
+  // timezone offset. Returns null when it does not parse.
+  var m = /^(\d{2})(?::(\d{2})(?::(\d{2}))?|(\d{2})(\d{2})?)?(?:[.,](\d+))?(.*)$/
+    .exec(rest);
+  if (!m) return null;
+  var h = parseInt(m[1], 10);
+  var mi = m[2] !== undefined ? parseInt(m[2], 10)
+         : (m[4] !== undefined ? parseInt(m[4], 10) : 0);
+  var hasMinute = m[2] !== undefined || m[4] !== undefined;
+  var s = m[3] !== undefined ? parseInt(m[3], 10)
+        : (m[5] !== undefined ? parseInt(m[5], 10) : 0);
+  var hasSecond = m[3] !== undefined || m[5] !== undefined;
+  var us = 0;
+  if (m[6] !== undefined) {
+    var frac = m[6];
+    if (hasSecond) {
+      us = parseInt((frac + "000000").slice(0, 6), 10);
+    } else {
+      var unitUs = hasMinute ? 60000000 : 3600000000;
+      var extra = Math.floor(
+        parseInt(frac.slice(0, 9), 10) * unitUs /
+        Math.pow(10, Math.min(frac.length, 9)));
+      if (hasMinute) { s = Math.floor(extra / 1000000); us = extra % 1000000; }
+      else {
+        mi = Math.floor(extra / 60000000);
+        var rem = extra % 60000000;
+        s = Math.floor(rem / 1000000); us = rem % 1000000;
+      }
+    }
+  }
+  var tz = m[7];
+  var offsetUs = 0;
+  if (tz !== "") {
+    var tm = /^([+-])(\d{2})(?::(\d{2})(?::(\d{2})(?:[.,](\d+))?)?|(\d{2})(\d{2})?)?$/
+      .exec(tz);
+    if (!tm) return null;
+    var oh = parseInt(tm[2], 10);
+    var om = tm[3] !== undefined ? parseInt(tm[3], 10)
+           : (tm[6] !== undefined ? parseInt(tm[6], 10) : 0);
+    var os = tm[4] !== undefined ? parseInt(tm[4], 10)
+           : (tm[7] !== undefined ? parseInt(tm[7], 10) : 0);
+    var ous = tm[5] !== undefined
+      ? parseInt((tm[5] + "000000").slice(0, 6), 10) : 0;
+    var totalUs = ((oh * 3600 + om * 60 + os) * 1000000) + ous;
+    if (totalUs >= 86400000000) return null;
+    offsetUs = tm[1] === "-" ? -totalUs : totalUs;
+  }
+  return [h, mi, s, us, offsetUs];
+}
+
+function parseIsoDatetime(text) {
+  var m = /^(\d{4})-?W(\d{2})-?(\d)([\s\S]*)$/.exec(text);
+  if (m) {
+    var wy = parseInt(m[1], 10), week = parseInt(m[2], 10);
+    var wdow = parseInt(m[3], 10);
+    if (week < 1 || week > 53 || wdow < 1 || wdow > 7)
+      return null;
+    var jan4 = daysFromCivil(wy, 1, 4);
+    var jan4Dow = ((jan4 + 3) % 7 + 7) % 7;
+    var days = jan4 - jan4Dow + (week - 1) * 7 + (wdow - 1);
+    var cal = isoCalendarDays(days);
+    if (cal[0] !== wy || cal[1] !== week) return null;
+    var ymd = civilFromDays(days);
+    return finishIso(ymd[0], ymd[1], ymd[2], m[4]);
+  }
+  m = /^(\d{4})(?:-(\d{2})-(\d{2})|(\d{2})(\d{2}))([\s\S]*)$/
+    .exec(text);
+  if (!m) return null;
+  var y = parseInt(m[1], 10);
+  var mo = parseInt(m[2] !== undefined ? m[2] : m[4], 10);
+  var d = parseInt(m[3] !== undefined ? m[3] : m[5], 10);
+  return finishIso(y, mo, d, m[6]);
+}
+function finishIso(y, mo, d, rest) {
+  if (rest === "") return makeDateTime(y, mo, d, 0, 0, 0, 0, 0);
+  // Python fromisoformat accepts any single separator
+  // character between the date and the time.
+  var time = parseIsoTime(rest.slice(1));
+  if (time === null) return null;
+  return makeDateTime(y, mo, d, time[0], time[1], time[2],
+                      time[3], time[4]);
+}
+
+function strptimePattern(fmt) {
+  var pattern = "^", fields = [];
+  for (var i = 0; i < fmt.length; i++) {
+    var ch = fmt[i];
+    if (ch === "%" && i + 1 < fmt.length) {
+      var code = fmt[++i];
+      fields.push(code);
+      if (code === "Y") pattern += "(\\d{4})";
+      else if (code === "y") pattern += "(\\d{1,2})";
+      else if (code === "b") pattern += "(" + MONTHS_SHORT.join("|") + ")";
+      else if (code === "B") pattern += "(" + MONTHS_LONG.join("|") + ")";
+      else if (code === "p") pattern += "(am|pm)";
+      else pattern += "(\\d{1,2})";
+    } else if (ch === " ") {
+      pattern += "[" + PY_WS_CLASS + "]+";
+    } else {
+      pattern += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  return [new RegExp(pattern + "$", "i"), fields];
+}
+var STRPTIME_PATTERNS = TIMESTAMP_FORMATS.map(strptimePattern);
+
+function tryStrptime(text) {
+  for (var i = 0; i < STRPTIME_PATTERNS.length; i++) {
+    var m = STRPTIME_PATTERNS[i][0].exec(text);
+    if (!m) continue;
+    var fields = STRPTIME_PATTERNS[i][1];
+    var y = 1900, mo = 1, d = 1, h = 0, mi = 0, s = 0;
+    var hour12 = null, ampm = null, valid = true;
+    for (var j = 0; j < fields.length; j++) {
+      var value = m[j + 1], code = fields[j];
+      if (code === "Y") y = parseInt(value, 10);
+      else if (code === "y") {
+        var yy = parseInt(value, 10);
+        y = yy <= 68 ? 2000 + yy : 1900 + yy;
+      } else if (code === "m") mo = parseInt(value, 10);
+      else if (code === "d") d = parseInt(value, 10);
+      else if (code === "b")
+        mo = MONTHS_SHORT.indexOf(value.toLowerCase()) + 1;
+      else if (code === "B")
+        mo = MONTHS_LONG.indexOf(value.toLowerCase()) + 1;
+      else if (code === "H") h = parseInt(value, 10);
+      else if (code === "I") hour12 = parseInt(value, 10);
+      else if (code === "M") mi = parseInt(value, 10);
+      else if (code === "S") s = parseInt(value, 10);
+      else if (code === "p") ampm = value.toLowerCase();
+    }
+    if (hour12 !== null) {
+      if (hour12 < 1 || hour12 > 12) valid = false;
+      else if (ampm === "pm") h = hour12 === 12 ? 12 : hour12 + 12;
+      else h = hour12 === 12 ? 0 : hour12;
+    }
+    if (!valid) continue;
+    var parsed = makeDateTime(y, mo, d, h, mi, s, 0, 0);
+    if (parsed !== null) return parsed;
+  }
+  return null;
+}
+
+function parseTimestamp(text) {
+  if (text === null || text === undefined) return null;
+  text = pyStrip(text);
+  if (!text) return null;
+  var candidate = pySplitWs(text.replace(/,/g, " ")).join(" ");
+  var isoCandidate = text;
+  if (/[Zz]$/.test(isoCandidate))
+    isoCandidate = isoCandidate.slice(0, -1) + "+00:00";
+  var parsed = parseIsoDatetime(isoCandidate);
+  if (parsed !== null) return parsed;
+  return tryStrptime(candidate);
+}
+
+var VERSION = "1.0.0";
+var DEFAULT_STALE_DAYS = 30;
+var DEFAULT_MAX_EXAMPLES = 5;
+var OLD_OPEN_DAYS = 90;
+var URGENT_STALE_DAYS = 7;
+var TRIAGE_OLD_DAYS = 7;
+var ESTIMATE_MAX = 21;
+var CONCENTRATION_MIN_OVERDUE = 4;
+var CONCENTRATION_MIN_HELD = 3;
+var LOAD_MIN_OPEN = 8;
+var LOAD_MIN_HELD = 5;
+var STATUS_CANCELED_WORDS = ["canceled", "cancelled",
+  "duplicate", "wontfix", "won't fix", "rejected",
+  "declined"];
+var STATUS_DONE_WORDS = ["done", "complete", "completed",
+  "finished", "closed", "shipped", "resolved", "merged",
+  "released", "deployed"];
+var STATUS_OPEN_WORDS = ["triage", "backlog", "todo",
+  "to do", "unstarted", "in progress", "started",
+  "in review", "review", "blocked", "waiting", "open",
+  "new", "in flight", "active", "doing", "ready", "next"];
+var NO_PERSON = ["", "unassigned", "none", "-", "anonymous",
+                 "n/a", "na"];
+var PLACEHOLDER_TITLES = ["", "noname", "none", "na",
+  "untitled", "notitle", "test", "testing", "tbd",
+  "newissue", "newtask"];
+var PRIORITY_WORDS = {
+  "": "blank", "no priority": "none", "none": "none",
+  "0": "none", "urgent": "urgent", "1": "urgent",
+  "high": "high", "2": "high", "medium": "medium",
+  "normal": "medium", "3": "medium", "low": "low",
+  "4": "low"
+};
+var SLA_BREACHED_WORDS = ["breach", "violated", "violation",
+                          "missed", "overdue"];
+var FIELD_HEADERS = [
+  ["issue_id", ["id", "issue id", "identifier",
+                "issue identifier", "key"]],
+  ["team", ["team", "team name"]],
+  ["title", ["title", "name", "issue title", "issue name",
+             "summary"]],
+  ["description", ["description", "desc", "details"]],
+  ["status", ["status", "state", "workflow state",
+              "status name"]],
+  ["estimate", ["estimate", "points", "story points",
+                "estimated points"]],
+  ["priority", ["priority", "priority name"]],
+  ["project_id", ["project id"]],
+  ["project", ["project", "project name"]],
+  ["creator", ["creator", "created by", "reporter"]],
+  ["assignee", ["assignee", "assigned to", "assignee name",
+                "owner"]],
+  ["labels", ["labels", "label", "tags", "tag"]],
+  ["cycle_number", ["cycle number", "cycle no"]],
+  ["cycle_name", ["cycle name", "cycle", "sprint",
+                  "sprint name"]],
+  ["cycle_start", ["cycle start", "cycle start date",
+                   "sprint start"]],
+  ["cycle_end", ["cycle end", "cycle end date",
+                 "sprint end"]],
+  ["created", ["created", "created at", "date created",
+               "creation date"]],
+  ["updated", ["updated", "updated at", "last updated",
+               "modified", "last modified"]],
+  ["started", ["started", "started at", "start date",
+               "date started"]],
+  ["triaged", ["triaged", "triaged at", "date triaged"]],
+  ["completed", ["completed", "completed at",
+                 "completed date", "completion date",
+                 "date completed", "done at"]],
+  ["canceled", ["canceled", "cancelled", "canceled at",
+                "cancelled at", "date canceled",
+                "date cancelled"]],
+  ["archived", ["archived", "archived at", "date archived"]],
+  ["due", ["due date", "due", "due at", "deadline",
+           "due on"]],
+  ["parent", ["parent issue", "parent", "parent id",
+              "parent issue id"]],
+  ["initiatives", ["initiatives", "initiative"]],
+  ["milestone", ["project milestone", "milestone",
+                 "project milestone id"]],
+  ["sla", ["sla status", "sla"]]
+];
+var DATE_FIELDS = [
+  ["created", "Created"], ["updated", "Updated"],
+  ["started", "Started"], ["triaged", "Triaged"],
+  ["completed", "Completed"], ["canceled", "Canceled"],
+  ["archived", "Archived"], ["due", "Due Date"],
+  ["cycle_start", "Cycle Start"], ["cycle_end", "Cycle End"]
+];
+var FUTURE_OK_FIELDS = ["due", "cycle_start", "cycle_end"];
+
+function normalizeHeader(name) {
+  var cleaned = pyStrip(name).toLowerCase()
+    .replace(/^\ufeff+/, "");
+  cleaned = cleaned.replace(/[_()\/:.-]/g, " ");
+  return pySplitWs(cleaned).join(" ");
+}
+var ALNUM_RE = /[\p{L}\p{N}]/u;
+function normalizeTitle(text) {
+  if (text === null || text === undefined) return "";
+  return Array.from(pyStrip(text).toLowerCase())
+    .filter(function (ch) { return ALNUM_RE.test(ch); })
+    .join("");
+}
+function isPlaceholderTitle(text) {
+  return PLACEHOLDER_TITLES.indexOf(normalizeTitle(text)) >= 0;
+}
+function classifyStatus(text) {
+  if (text === null || text === undefined) return "missing";
+  var cleaned = pySplitWs(pyStrip(text).toLowerCase()
+    .replace(/-/g, " ").replace(/_/g, " ")).join(" ");
+  if (!cleaned) return "missing";
+  var i;
+  for (i = 0; i < STATUS_CANCELED_WORDS.length; i++)
+    if (cleaned.indexOf(STATUS_CANCELED_WORDS[i]) >= 0)
+      return "canceled";
+  for (i = 0; i < STATUS_DONE_WORDS.length; i++)
+    if (cleaned.indexOf(STATUS_DONE_WORDS[i]) >= 0)
+      return "done";
+  for (i = 0; i < STATUS_OPEN_WORDS.length; i++)
+    if (cleaned.indexOf(STATUS_OPEN_WORDS[i]) >= 0)
+      return "open";
+  return "unknown";
+}
+function personIsMissing(text) {
+  if (text === null || text === undefined) return true;
+  return NO_PERSON.indexOf(pyStrip(text).toLowerCase()) >= 0;
+}
+function parsePriority(text) {
+  if (text === null || text === undefined) return "blank";
+  var cleaned = pySplitWs(pyStrip(text).toLowerCase()
+    .replace(/_/g, " ")).join(" ");
+  return Object.prototype.hasOwnProperty.call(
+    PRIORITY_WORDS, cleaned) ? PRIORITY_WORDS[cleaned]
+                             : "unknown";
+}
+// Python float() also accepts decimal digits from other
+// scripts. Map the common decimal digit blocks to ASCII
+// before matching the float grammar.
+var DIGIT_BLOCKS = [0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6,
+  0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66,
+  0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0,
+  0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0,
+  0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0,
+  0xAA50, 0xABF0, 0xFF10];
+function asciiDigits(text) {
+  return Array.from(text).map(function (ch) {
+    var cp = ch.codePointAt(0);
+    for (var i = 0; i < DIGIT_BLOCKS.length; i++) {
+      var d = cp - DIGIT_BLOCKS[i];
+      if (d >= 0 && d <= 9) return String(d);
+    }
+    return ch;
+  }).join("");
+}
+var PY_FLOAT_RE = /^[+-]?(?:(?:\d(?:_?\d)*)(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/;
+function parseEstimate(text) {
+  if (text === null || text === undefined ||
+      !pyStrip(text))
+    return { value: null, invalid: false, display: "" };
+  var cleaned = asciiDigits(pyStrip(text));
+  var value;
+  if (/^[+-]?(?:inf(?:inity)?)$/i.test(cleaned))
+    value = cleaned.charAt(0) === "-" ? -Infinity : Infinity;
+  else if (/^[+-]?nan$/i.test(cleaned))
+    value = NaN;
+  else if (PY_FLOAT_RE.test(cleaned))
+    value = Number(cleaned.replace(/_/g, ""));
+  else
+    return { value: null, invalid: true, display: "" };
+  if (value < 0)
+    return { value: null, invalid: true, display: "" };
+  var display;
+  if (Number.isInteger(value))
+    display = BigInt(value).toString();
+  else
+    display = pyFloatRepr(value);
+  return { value: value, invalid: false, display: display };
+}
+function splitListCell(text) {
+  if (text === null || text === undefined) return [];
+  return String(text).split(/[;,]/)
+    .map(function (item) { return pyStrip(item); })
+    .filter(function (item) { return item !== ""; });
+}
+function slaIsBreached(text) {
+  if (!text) return false;
+  var cleaned = pyStrip(text).toLowerCase();
+  return SLA_BREACHED_WORDS.some(function (word) {
+    return cleaned.indexOf(word) >= 0;
+  });
+}
+function defaultOpts() {
+  return { stale_days: DEFAULT_STALE_DAYS,
+           max_examples: DEFAULT_MAX_EXAMPLES,
+           verbose: false };
+}
+
+// Python csv.reader with newline='': a bare CR, a CRLF and
+// an LF all end a record outside quotes, a blank line is an
+// empty row, and a field past the 131072 character limit is
+// fatal.
+function parseCsvRows(text) {
+  var rows = [], pos = 0;
+  while (pos < text.length) {
+    var record = parseNextRecord(text, pos);
+    rows.push(record.cells);
+    pos = record.nextPos;
+  }
+  return rows;
+}
+function parseNextRecord(text, pos) {
+  var row = [], field = "", fieldCp = 0;
+  var state = 0, touched = false;
+  function append(ch) {
+    field += ch;
+    var code = ch.charCodeAt(0);
+    if (code < 0xDC00 || code > 0xDFFF) fieldCp++;
+    if (fieldCp > 131072)
+      throw UsageError("<text> is not a readable CSV file: " +
+        "field larger than field limit (131072)");
+  }
+  function endField() { row.push(field); field = ""; fieldCp = 0; }
+  function finish(nextPos) {
+    if (!touched && row.length === 0 && field === "")
+      return { cells: [], nextPos: nextPos };
+    endField();
+    return { cells: row, nextPos: nextPos };
+  }
+  for (var i = pos; i < text.length; i++) {
+    var ch = text[i];
+    if (state === 2) {
+      if (ch === '"') state = 3; else append(ch);
+      continue;
+    }
+    if (state === 3) {
+      if (ch === '"') { append('"'); state = 2; continue; }
+      state = 1;
+    }
+    if (ch === ",") {
+      endField(); state = 0; touched = true; continue;
+    }
+    if (ch === "\r" || ch === "\n") {
+      if (ch === "\r" && i + 1 < text.length &&
+          text[i + 1] === "\n")
+        return finish(i + 2);
+      return finish(i + 1);
+    }
+    if (state === 0 && ch === '"') {
+      state = 2; touched = true; continue;
+    }
+    append(ch); state = 1; touched = true;
+  }
+  return finish(text.length);
+}
+
+function parseCsvText(text, asOf) {
+  var findings = [], issues = [];
+  var rows = parseCsvRows(
+    text === undefined || text === null ? "" : String(text));
+  if (!rows.length)
+    throw UsageError("<text> is empty, no header row found");
+  var header = rows[0];
+  var normalized = header.map(normalizeHeader);
+  var columns = {};
+  FIELD_HEADERS.forEach(function (pair) {
+    var indexes = [];
+    pair[1].forEach(function (spelling) {
+      normalized.forEach(function (name, index) {
+        if (name === spelling) indexes.push(index);
+      });
+    });
+    if (indexes.length)
+      columns[pair[0]] = Array.from(new Set(indexes))
+        .sort(function (a, b) { return a - b; });
+  });
+  if (!columns.issue_id && !columns.title) {
+    var spellings = {};
+    FIELD_HEADERS.forEach(function (pair) {
+      spellings[pair[0]] = pair[1];
+    });
+    throw UsageError(
+      "<text> has no ID column (aliases tried: " +
+      spellings.issue_id.join(", ") +
+      ") and no Title column (aliases tried: " +
+      spellings.title.join(", ") +
+      "), so it does not look like a Linear issue " +
+      "export (header is: " +
+      header.map(function (name) { return pyStrip(name); })
+        .join(", ") + ")");
+  }
+  function cell(row, field) {
+    var indexes = columns[field] || [];
+    for (var i = 0; i < indexes.length; i++) {
+      var value = pyStrip(row[indexes[i]]);
+      if (value) return value;
+    }
+    return "";
+  }
+  var seenIds = new Set();
+  for (var r = 1; r < rows.length; r++) {
+    var lineNumber = r + 1, row = rows[r];
+    if (!row.length ||
+        row.every(function (v) { return !pyStrip(v); }))
+      continue;
+    if (row.length !== header.length) {
+      findings.push({ issue: "row " + lineNumber,
+        code: "malformed-row", severity: "error",
+        message: "row has " + row.length +
+          " fields but the header has " + header.length +
+          ", so the row was skipped",
+        line: lineNumber });
+      continue;
+    }
+    var rawId = cell(row, "issue_id");
+    var issueId = rawId || "row " + lineNumber;
+    if (columns.issue_id && !rawId) {
+      findings.push({ issue: issueId,
+        code: "empty-issue-id", severity: "error",
+        message: "row has no issue id, so the issue is " +
+          "reported by its row number",
+        line: lineNumber });
+    } else if (rawId) {
+      var key = rawId.toUpperCase();
+      if (seenIds.has(key)) {
+        findings.push({ issue: issueId,
+          code: "duplicate-issue-id", severity: "error",
+          message: "issue id appears more than once in " +
+            "the export, so merged exports duplicated " +
+            "the issue",
+          line: lineNumber });
+      } else seenIds.add(key);
+    }
+    var title = cell(row, "title");
+    if (columns.title && isPlaceholderTitle(title)) {
+      var detail = !pyStrip(title)
+        ? "issue has an empty title"
+        : "issue title " + pyRepr(title) +
+          " is a bare placeholder";
+      findings.push({ issue: issueId, code: "empty-title",
+        severity: "error",
+        message: detail + ", so the issue cannot be " +
+          "searched or triaged by title",
+        line: lineNumber });
+    }
+    var estimateRaw = cell(row, "estimate");
+    var estimate = parseEstimate(estimateRaw);
+    if (estimate.invalid) {
+      findings.push({ issue: issueId,
+        code: "invalid-estimate", severity: "error",
+        message: "estimate " + pyRepr(estimateRaw) +
+          " is not a non-negative number, so cycle " +
+          "capacity math will skip or misread this issue",
+        line: lineNumber });
+    }
+    var record = {
+      issue_id: issueId, raw_id: rawId,
+      team: cell(row, "team"),
+      has_team_column: !!columns.team,
+      title: title, has_title_column: !!columns.title,
+      description: cell(row, "description"),
+      status: cell(row, "status"),
+      has_status_column: !!columns.status,
+      estimate_raw: estimateRaw,
+      estimate: estimate.value,
+      estimate_display: estimate.display,
+      estimate_invalid: estimate.invalid,
+      has_estimate_column: !!columns.estimate,
+      priority: cell(row, "priority"),
+      priority_level: parsePriority(cell(row, "priority")),
+      has_priority_column: !!columns.priority,
+      project: cell(row, "project") || cell(row, "project_id"),
+      has_project_column: !!(columns.project ||
+                             columns.project_id),
+      creator: cell(row, "creator"),
+      assignee: cell(row, "assignee"),
+      has_assignee_column: !!columns.assignee,
+      labels: splitListCell(cell(row, "labels")),
+      has_labels_column: !!columns.labels,
+      cycle_number: cell(row, "cycle_number"),
+      cycle_name: cell(row, "cycle_name"),
+      parent: cell(row, "parent"),
+      has_parent_column: !!columns.parent,
+      sla: cell(row, "sla"),
+      has_sla_column: !!columns.sla,
+      line: lineNumber
+    };
+    DATE_FIELDS.forEach(function (pair) {
+      var field = pair[0], label = pair[1];
+      record[field] = null;
+      record[field + "_blank"] = false;
+      record["has_" + field + "_column"] = !!columns[field];
+      if (!columns[field]) return;
+      var raw = cell(row, field);
+      if (!raw) { record[field + "_blank"] = true; return; }
+      var parsed = parseTimestamp(raw);
+      if (parsed === null) {
+        findings.push({ issue: issueId,
+          code: "invalid-date", severity: "error",
+          message: label + " " + pyRepr(raw) +
+            " is not a readable date",
+          line: lineNumber });
+      } else {
+        record[field] = parsed;
+        if (parsed.epochUs > asOf.epochUs &&
+            FUTURE_OK_FIELDS.indexOf(field) < 0) {
+          findings.push({ issue: issueId,
+            code: "future-date", severity: "error",
+            message: label + " " + fmtDayTime(parsed) +
+              " is after the as-of date " + fmtDayTime(asOf),
+            line: lineNumber });
+        }
+      }
+    });
+    record.status_class = classifyStatus(record.status);
+    record.is_canceled = !!(record.canceled !== null ||
+      record.status_class === "canceled");
+    record.is_completed = !!(!record.is_canceled &&
+      (record.completed !== null ||
+       record.status_class === "done" ||
+       record.archived !== null));
+    record.is_open = !(record.is_canceled ||
+                       record.is_completed);
+    issues.push(record);
+  }
+  return { issues: issues, findings: findings };
+}
+
+function audit(issues, asOf, opts) {
+  var staleDays = opts.stale_days;
+  var findings = [];
+  function add(issue, code, severity, message) {
+    findings.push({ issue: issue.issue_id, code: code,
+      severity: severity, message: message,
+      line: issue.line });
+  }
+  var byTitle = new Map(), byId = new Map();
+  issues.forEach(function (issue) {
+    var normalized = normalizeTitle(issue.title);
+    if (normalized) {
+      if (!byTitle.has(normalized)) byTitle.set(normalized, []);
+      byTitle.get(normalized).push(issue);
+    }
+    if (issue.raw_id) {
+      var key = issue.raw_id.toUpperCase();
+      if (!byId.has(key)) byId.set(key, []);
+      byId.get(key).push(issue);
+    }
+  });
+  function resolve(reference) {
+    var found = byId.get(pyStrip(reference).toUpperCase());
+    if (found) return found;
+    return byTitle.get(normalizeTitle(reference)) || [];
+  }
+  issues.forEach(function (issue) {
+    var isOpen = issue.is_open;
+    var created = issue.created, updated = issue.updated;
+    var started = issue.started, completed = issue.completed;
+    var canceled = issue.canceled, due = issue.due;
+    var statusClass = issue.status_class;
+    var lastTouch = updated || created;
+    var silentDays = lastTouch !== null
+      ? diffDays(asOf, lastTouch) : null;
+
+    if (statusClass === "done" &&
+        issue.has_completed_column && completed === null &&
+        issue.completed_blank)
+      add(issue, "done-no-completed-date", "warning",
+        "status " + pyRepr(issue.status) +
+        " reads as done but there is no Completed date, " +
+        "so cycle time cannot be measured");
+    if (completed !== null && statusClass === "open")
+      add(issue, "completed-date-open-status", "error",
+        "issue carries a Completed date of " +
+        isoDay(completed) + " but status " +
+        pyRepr(issue.status) +
+        " still reads as open, so open reports and done " +
+        "reports both claim it");
+    if (canceled !== null && statusClass === "open")
+      add(issue, "canceled-date-open-status", "error",
+        "issue carries a Canceled date of " +
+        isoDay(canceled) + " but status " +
+        pyRepr(issue.status) +
+        " still reads as open, so the backlog still " +
+        "counts dead work");
+    if (completed !== null &&
+        (canceled !== null || statusClass === "canceled"))
+      add(issue, "canceled-with-completed-date", "error",
+        "issue is canceled but also carries a Completed " +
+        "date of " + isoDay(completed) +
+        ", so it counts as both shipped and dropped");
+    if (statusClass === "canceled" &&
+        issue.has_canceled_column && canceled === null &&
+        issue.canceled_blank)
+      add(issue, "canceled-no-date", "warning",
+        "status " + pyRepr(issue.status) +
+        " reads as canceled but there is no Canceled " +
+        "date, so when the work was dropped cannot be told");
+    if (issue.archived !== null && statusClass === "open")
+      add(issue, "archived-open-status", "warning",
+        "issue was archived " + isoDay(issue.archived) +
+        " but status " + pyRepr(issue.status) +
+        " still reads as open, so archived and live " +
+        "reports disagree");
+
+    if (created !== null && completed !== null &&
+        completed.epochUs < created.epochUs)
+      add(issue, "completed-before-created", "error",
+        "Completed " + fmtDayTime(completed) +
+        " is before the Created date " + fmtDayTime(created));
+    if (created !== null && updated !== null &&
+        updated.epochUs < created.epochUs)
+      add(issue, "updated-before-created", "error",
+        "Updated " + fmtDayTime(updated) +
+        " is before the Created date " + fmtDayTime(created));
+    if (created !== null && started !== null &&
+        started.epochUs < created.epochUs)
+      add(issue, "started-before-created", "error",
+        "Started " + fmtDayTime(started) +
+        " is before the Created date " + fmtDayTime(created));
+    if (created !== null && issue.triaged !== null &&
+        issue.triaged.epochUs < created.epochUs)
+      add(issue, "triaged-before-created", "error",
+        "Triaged " + fmtDayTime(issue.triaged) +
+        " is before the Created date " + fmtDayTime(created));
+    if (created !== null && canceled !== null &&
+        canceled.epochUs < created.epochUs)
+      add(issue, "canceled-before-created", "error",
+        "Canceled " + fmtDayTime(canceled) +
+        " is before the Created date " + fmtDayTime(created));
+    if (started !== null && completed !== null &&
+        completed.epochUs < started.epochUs)
+      add(issue, "completed-before-started", "error",
+        "issue was completed " + isoDay(completed) +
+        ", before its Started date " + isoDay(started));
+    if (issue.cycle_start !== null &&
+        issue.cycle_end !== null &&
+        issue.cycle_end.days < issue.cycle_start.days)
+      add(issue, "cycle-end-before-start", "error",
+        "Cycle End " + isoDay(issue.cycle_end) +
+        " is before Cycle Start " +
+        isoDay(issue.cycle_start) +
+        ", so the cycle window reads backwards");
+    if (created !== null && due !== null &&
+        due.days < created.days)
+      add(issue, "due-before-created", "warning",
+        "Due Date " + isoDay(due) +
+        " is before the Created date " + isoDay(created) +
+        ", so the issue was overdue the day it was created");
+    if (started !== null && due !== null &&
+        started.days > due.days && isOpen)
+      add(issue, "started-after-due", "warning",
+        "issue started " + isoDay(started) +
+        ", after its Due Date " + isoDay(due) +
+        ", so it began already late");
+    if (issue.has_created_column && issue.created_blank)
+      add(issue, "missing-created-date", "warning",
+        "issue has no Created date, so its age cannot " +
+        "be judged");
+
+    if (issue.has_sla_column && slaIsBreached(issue.sla)) {
+      if (isOpen)
+        add(issue, "sla-breached", "error",
+          "SLA Status " + pyRepr(issue.sla) +
+          " reads as breached and the issue is still open");
+      else
+        add(issue, "sla-breached", "warning",
+          "SLA Status " + pyRepr(issue.sla) +
+          " reads as breached, so this closed issue " +
+          "missed its SLA");
+    }
+
+    if (isOpen && due !== null && due.epochUs < asOf.epochUs) {
+      var days = Math.max(1, asOf.days - due.days);
+      add(issue, "overdue-open", "error",
+        "issue was due " + isoDay(due) +
+        " and is still open, " + days + " " +
+        (days === 1 ? "day" : "days") + " overdue");
+    }
+    if (isOpen) {
+      if (silentDays !== null && silentDays >= staleDays)
+        add(issue, "stale-open", "warning",
+          "open issue has not been updated since " +
+          isoDay(lastTouch) + ", at least " + staleDays +
+          " days before the audit date");
+      if (created !== null) {
+        var ageDays = diffDays(asOf, created);
+        if (ageDays >= OLD_OPEN_DAYS)
+          add(issue, "very-old-open", "warning",
+            "open issue was created " + isoDay(created) +
+            ", " + ageDays + " days before the audit " +
+            "date, and is still open");
+        if (pyStrip(issue.status).toLowerCase() === "triage" &&
+            ageDays >= TRIAGE_OLD_DAYS)
+          add(issue, "triage-old", "warning",
+            "issue has sat in Triage since " +
+            isoDay(created) + ", " + ageDays +
+            " days, so nobody has accepted or rejected it");
+      }
+      if (issue.has_assignee_column &&
+          personIsMissing(issue.assignee))
+        add(issue, "unassigned-open", "warning",
+          "open issue has no assignee, so nobody owns " +
+          "the next step");
+      if (issue.has_estimate_column && !issue.estimate_raw)
+        add(issue, "unestimated-open", "warning",
+          "open issue has no estimate, so cycle capacity " +
+          "planning cannot count it");
+      if (issue.has_priority_column) {
+        if (issue.priority_level === "blank" ||
+            issue.priority_level === "none")
+          add(issue, "no-priority-open", "warning",
+            "open issue has no priority set, so it sorts " +
+            "with everything undecided");
+        else if (issue.priority_level === "unknown")
+          add(issue, "unknown-priority", "warning",
+            "priority " + pyRepr(issue.priority) +
+            " is not a Linear priority value, so " +
+            "priority reports will misfile this issue");
+      }
+      if (issue.has_project_column && !issue.project)
+        add(issue, "missing-project-open", "warning",
+          "open issue belongs to no project, so project " +
+          "progress reports never count it");
+      if (issue.estimate !== null &&
+          (issue.estimate === 0 ||
+           issue.estimate > ESTIMATE_MAX))
+        add(issue, "estimate-outlier", "warning",
+          "estimate " + issue.estimate_display +
+          " is outside the usual 1 to " + ESTIMATE_MAX +
+          " point range, so it reads as a placeholder " +
+          "or a fat fingered value");
+      if (issue.priority_level === "urgent" &&
+          silentDays !== null &&
+          silentDays >= URGENT_STALE_DAYS)
+        add(issue, "urgent-stale", "warning",
+          "Urgent issue has not been updated since " +
+          isoDay(lastTouch) + ", at least " +
+          URGENT_STALE_DAYS +
+          " days, so the most urgent work is going quiet");
+      var blocked = issue.labels.filter(function (label) {
+        return label.toLowerCase().indexOf("blocked") >= 0;
+      });
+      if (blocked.length && silentDays !== null &&
+          silentDays >= staleDays)
+        add(issue, "blocked-stale", "warning",
+          "issue carries a " + pyRepr(blocked[0]) +
+          " label and has not been updated since " +
+          isoDay(lastTouch) +
+          ", so the blocker is rotting unchased");
+      if (issue.cycle_end !== null &&
+          issue.cycle_end.days < asOf.days)
+        add(issue, "open-in-past-cycle", "warning",
+          "open issue sits in a cycle that ended " +
+          isoDay(issue.cycle_end) +
+          ", so it was carried over or forgotten at " +
+          "cycle close");
+    }
+
+    if (completed !== null && due !== null &&
+        completed.days > due.days) {
+      var lateDays = completed.days - due.days;
+      add(issue, "completed-late", "warning",
+        "issue was completed " + isoDay(completed) + ", " +
+        lateDays + " " + (lateDays === 1 ? "day" : "days") +
+        " after its Due Date " + isoDay(due));
+    }
+    if (completed !== null && issue.cycle_end !== null &&
+        completed.days > issue.cycle_end.days)
+      add(issue, "completed-after-cycle-end", "warning",
+        "issue was completed " + isoDay(completed) +
+        ", after its cycle ended " +
+        isoDay(issue.cycle_end) +
+        ", so the cycle report counted work that " +
+        "landed late");
+
+    var seenLabels = new Set();
+    for (var li = 0; li < issue.labels.length; li++) {
+      var label = issue.labels[li];
+      var labelKey = pyStrip(label).toLowerCase();
+      if (seenLabels.has(labelKey)) {
+        add(issue, "duplicate-label", "warning",
+          "label " + pyRepr(label) +
+          " appears more than once on this issue, so " +
+          "label counts double count it");
+        break;
+      }
+      seenLabels.add(labelKey);
+    }
+
+    if (issue.has_parent_column && issue.parent) {
+      var parentRef = pyStrip(issue.parent);
+      if ((issue.raw_id &&
+           parentRef.toUpperCase() ===
+             issue.raw_id.toUpperCase()) ||
+          (issue.title &&
+           normalizeTitle(parentRef) ===
+             normalizeTitle(issue.title))) {
+        add(issue, "self-parent", "error",
+          "issue names itself as its parent issue, so " +
+          "it rolls up into itself");
+      } else {
+        var parents = resolve(parentRef);
+        if (!parents.length)
+          add(issue, "parent-not-in-file", "warning",
+            "parent issue " + pyRepr(parentRef) +
+            " matches no issue id in this export, so " +
+            "the sub-issue rolls up into nothing here");
+        else if (isOpen && parents.every(function (p) {
+                   return !p.is_open; }))
+          add(issue, "parent-closed-subissue-open", "error",
+            "parent issue " + pyRepr(parentRef) +
+            " is closed but this sub-issue is still " +
+            "open, so the parent was closed over live work");
+      }
+    }
+  });
+
+  var firstByTitle = new Map();
+  issues.forEach(function (issue) {
+    if (!issue.is_open) return;
+    var normalized = normalizeTitle(issue.title);
+    if (!normalized ||
+        PLACEHOLDER_TITLES.indexOf(normalized) >= 0) return;
+    var key = JSON.stringify([normalized,
+      pyStrip(issue.team).toLowerCase(),
+      pyStrip(issue.project).toLowerCase()]);
+    var original = firstByTitle.get(key);
+    if (original === undefined) firstByTitle.set(key, issue);
+    else findings.push({ issue: issue.issue_id,
+      code: "duplicate-title-open", severity: "warning",
+      message: "open issue duplicates the title of " +
+        original.issue_id + " (" + pyRepr(issue.title) +
+        ") in the same team and project, so the " +
+        "backlog carries the same work twice",
+      line: issue.line });
+  });
+
+  var labelVariants = new Map();
+  issues.forEach(function (issue) {
+    issue.labels.forEach(function (label) {
+      var key = pyStrip(label).toLowerCase();
+      if (!labelVariants.has(key))
+        labelVariants.set(key, new Set());
+      labelVariants.get(key).add(pyStrip(label));
+    });
+  });
+  Array.from(labelVariants.keys()).sort(cmpPyStr)
+    .forEach(function (key) {
+      var variants = Array.from(labelVariants.get(key))
+        .sort(cmpPyStr);
+      if (variants.length > 1)
+        findings.push({ issue: "backlog",
+          code: "label-case-variants", severity: "warning",
+          message: "label appears as " +
+            variants.map(pyRepr).join(" and ") +
+            ", spellings that differ only by case, so " +
+            "label filters split one label into several",
+          line: null });
+    });
+
+  var overdue = issues.filter(function (issue) {
+    return issue.is_open && issue.due !== null &&
+      issue.due.epochUs < asOf.epochUs;
+  });
+  var counts = new Map();
+  overdue.forEach(function (issue) {
+    if (!personIsMissing(issue.assignee))
+      counts.set(issue.assignee,
+                 (counts.get(issue.assignee) || 0) + 1);
+  });
+  if (overdue.length >= CONCENTRATION_MIN_OVERDUE &&
+      counts.size) {
+    var entries = Array.from(counts.entries()).sort(
+      function (a, b) {
+        return b[1] - a[1] || cmpPyStr(a[0], b[0]);
+      });
+    if (entries[0][1] >= CONCENTRATION_MIN_HELD &&
+        entries[0][1] * 2 > overdue.length)
+      findings.push({ issue: "backlog",
+        code: "overdue-concentration", severity: "warning",
+        message: entries[0][0] + " holds " + entries[0][1] +
+          " of " + overdue.length +
+          " overdue issues, more than half, so one " +
+          "person is the bottleneck for late work",
+        line: null });
+  }
+
+  var openIssues = issues.filter(function (issue) {
+    return issue.is_open; });
+  var openCounts = new Map();
+  openIssues.forEach(function (issue) {
+    if (!personIsMissing(issue.assignee))
+      openCounts.set(issue.assignee,
+                     (openCounts.get(issue.assignee) || 0) + 1);
+  });
+  if (openIssues.length >= LOAD_MIN_OPEN && openCounts.size) {
+    var openEntries = Array.from(openCounts.entries()).sort(
+      function (a, b) {
+        return b[1] - a[1] || cmpPyStr(a[0], b[0]);
+      });
+    if (openEntries[0][1] >= LOAD_MIN_HELD &&
+        openEntries[0][1] * 2 > openIssues.length)
+      findings.push({ issue: "backlog",
+        code: "open-load-concentration", severity: "warning",
+        message: openEntries[0][0] + " holds " +
+          openEntries[0][1] + " of " + openIssues.length +
+          " open issues, more than half, so the " +
+          "backlog load is imbalanced",
+        line: null });
+  }
+  return findings;
+}
+
+function riskLevel(score) {
+  if (score >= 20) return "HIGH";
+  if (score >= 6) return "MEDIUM";
+  return "LOW";
+}
+function countTable(values) {
+  var counter = new Map();
+  values.forEach(function (value) {
+    counter.set(value, (counter.get(value) || 0) + 1);
+  });
+  var sorted = Array.from(counter.entries()).sort(
+    function (a, b) {
+      return b[1] - a[1] || cmpPyStr(a[0], b[0]);
+    });
+  return new Map(sorted);
+}
+
+function summarize(issues, findings, asOf, opts) {
+  var errors = findings.filter(function (f) {
+    return f.severity === "error"; });
+  var warnings = findings.filter(function (f) {
+    return f.severity === "warning"; });
+  var byLine = new Map();
+  function lineCounts(line) {
+    if (!byLine.has(line)) byLine.set(line, [0, 0]);
+    return byLine.get(line);
+  }
+  findings.forEach(function (item) {
+    if (item.line === null || item.line === undefined) return;
+    if (item.severity === "error") lineCounts(item.line)[0]++;
+    else lineCounts(item.line)[1]++;
+  });
+  var perIssue = issues.map(function (issue) {
+    var pair = byLine.get(issue.line) || [0, 0];
+    var score = 10 * pair[0] + 3 * pair[1];
+    return {
+      issue: issue.issue_id, title: issue.title,
+      state: issue.is_canceled ? "Canceled"
+        : (issue.is_completed ? "Completed" : "Open"),
+      status: issue.status || "-",
+      assignee: !personIsMissing(issue.assignee)
+        ? issue.assignee : "(unassigned)",
+      errors: pair[0], warnings: pair[1], score: score,
+      risk: riskLevel(score)
+    };
+  });
+  perIssue.sort(function (a, b) {
+    return b.score - a.score || cmpPyStr(a.issue, b.issue);
+  });
+  var openIssues = issues.filter(function (i) {
+    return i.is_open; });
+  var completedIssues = issues.filter(function (i) {
+    return i.is_completed; });
+  var canceledIssues = issues.filter(function (i) {
+    return i.is_canceled; });
+  var overdueIssues = openIssues.filter(function (i) {
+    return i.due !== null && i.due.epochUs < asOf.epochUs; });
+  function columnPresent(flag) {
+    return issues.some(function (i) { return i[flag]; });
+  }
+  var unassignedOpen = columnPresent("has_assignee_column")
+    ? openIssues.filter(function (i) {
+        return personIsMissing(i.assignee); }).length : 0;
+  var unestimatedOpen = columnPresent("has_estimate_column")
+    ? openIssues.filter(function (i) {
+        return !i.estimate_raw; }).length : 0;
+  var noPriorityOpen = columnPresent("has_priority_column")
+    ? openIssues.filter(function (i) {
+        return i.priority_level === "blank" ||
+               i.priority_level === "none"; }).length : 0;
+  var staleOpen = 0;
+  openIssues.forEach(function (issue) {
+    var lastTouch = issue.updated || issue.created;
+    if (lastTouch !== null &&
+        diffDays(asOf, lastTouch) >= opts.stale_days)
+      staleOpen++;
+  });
+  var completedLate = issues.filter(function (i) {
+    return i.completed !== null && i.due !== null &&
+      i.completed.days > i.due.days; }).length;
+  var byStatus = new Map(), byTeam = new Map();
+  var byProject = new Map(), byPriority = new Map();
+  if (columnPresent("has_status_column"))
+    byStatus = countTable(issues.map(function (i) {
+      return i.status || "(no status)"; }));
+  if (columnPresent("has_team_column"))
+    byTeam = countTable(issues.map(function (i) {
+      return i.team || "(no team)"; }));
+  if (columnPresent("has_project_column"))
+    byProject = countTable(issues.map(function (i) {
+      return i.project || "(no project)"; }));
+  if (columnPresent("has_priority_column"))
+    byPriority = countTable(issues.map(function (i) {
+      return i.priority || "(no priority)"; }));
+  var assigneeTable = new Map();
+  if (columnPresent("has_assignee_column")) {
+    openIssues.forEach(function (issue) {
+      var name = !personIsMissing(issue.assignee)
+        ? issue.assignee : "(unassigned)";
+      if (!assigneeTable.has(name))
+        assigneeTable.set(name, { assignee: name, open: 0,
+          overdue: 0, errors: 0, warnings: 0 });
+      var entry = assigneeTable.get(name);
+      entry.open++;
+      if (issue.due !== null &&
+          issue.due.epochUs < asOf.epochUs)
+        entry.overdue++;
+      var pair = byLine.get(issue.line) || [0, 0];
+      entry.errors += pair[0];
+      entry.warnings += pair[1];
+    });
+  }
+  var byAssignee = Array.from(assigneeTable.values()).sort(
+    function (a, b) {
+      return b.open - a.open || cmpPyStr(a.assignee, b.assignee);
+    });
+  var busiest = null;
+  for (var i = 0; i < byAssignee.length; i++) {
+    if (byAssignee[i].assignee !== "(unassigned)") {
+      busiest = byAssignee[i]; break;
+    }
+  }
+  if (busiest === null && byAssignee.length)
+    busiest = byAssignee[0];
+  var aging = new Map([["1-7 days", 0], ["8-30 days", 0],
+                       ["31-90 days", 0],
+                       ["over 90 days", 0]]);
+  overdueIssues.forEach(function (issue) {
+    var days = Math.max(1, asOf.days - issue.due.days);
+    var bucket = days <= 7 ? "1-7 days"
+      : days <= 30 ? "8-30 days"
+      : days <= 90 ? "31-90 days" : "over 90 days";
+    aging.set(bucket, aging.get(bucket) + 1);
+  });
+  var cycleDays = issues.filter(function (i) {
+    return i.completed !== null && i.created !== null &&
+      i.completed.epochUs >= i.created.epochUs;
+  }).map(function (i) {
+    return diffDays(i.completed, i.created);
+  }).sort(function (a, b) { return a - b; });
+  var medianCycle = null;
+  if (cycleDays.length) {
+    var mid = Math.floor(cycleDays.length / 2);
+    medianCycle = cycleDays.length % 2
+      ? cycleDays[mid]
+      : (cycleDays[mid - 1] + cycleDays[mid]) / 2;
+  }
+  var denom = Math.max(issues.length, 1);
+  var health = Math.max(0, 100 - Math.floor(
+    (100 * errors.length + 20 * warnings.length) / denom));
+  var byCode = countTable(findings.map(function (f) {
+    return f.code; }));
+  return {
+    issues: issues.length, findings: findings.length,
+    errors: errors.length, warnings: warnings.length,
+    health_score: health, open_issues: openIssues.length,
+    completed_issues: completedIssues.length,
+    canceled_issues: canceledIssues.length,
+    overdue_issues: overdueIssues.length,
+    unassigned_open: unassignedOpen,
+    unestimated_open: unestimatedOpen,
+    no_priority_open: noPriorityOpen,
+    stale_open: staleOpen, completed_late: completedLate,
+    median_cycle_days: medianCycle === null ? null
+      : (Number.isInteger(medianCycle)
+         ? medianCycle : PyFloat(medianCycle)),
+    by_status: byStatus, by_team: byTeam,
+    by_project: byProject, by_priority: byPriority,
+    by_assignee: byAssignee, busiest_assignee: busiest,
+    overdue_aging: aging, findings_by_code: byCode,
+    per_issue: perIssue
+  };
+}
+
+function renderText(summary, findings, opts, asOf) {
+  var lines = [];
+  lines.push("linear-issue-doctor " + VERSION);
+  lines.push("Issues: " + summary.issues + "  Open: " +
+    summary.open_issues + "  Completed: " +
+    summary.completed_issues + "  Canceled: " +
+    summary.canceled_issues);
+  lines.push("Audit date: " + fmtDayTime(asOf) +
+    "  Stale limit: " + opts.stale_days + " days");
+  lines.push("Health score: " + summary.health_score + "/100");
+  lines.push("Errors: " + summary.errors + "  Warnings: " +
+    summary.warnings);
+  lines.push("Overdue: " + summary.overdue_issues +
+    "  Unassigned open: " + summary.unassigned_open +
+    "  Unestimated open: " + summary.unestimated_open +
+    "  No priority open: " + summary.no_priority_open);
+  lines.push("Stale open: " + summary.stale_open +
+    "  Completed late: " + summary.completed_late);
+  var median = summary.median_cycle_days;
+  lines.push("Median cycle time: " + (median === null ? "n/a"
+    : (typeof median === "object"
+       ? pyFloatRepr(median.__pyFloat) : String(median)) +
+      " days"));
+  var busiest = summary.busiest_assignee;
+  if (busiest !== null && busiest.open > 0)
+    lines.push("Busiest assignee: " + busiest.assignee +
+      " with " + busiest.open + " open " +
+      (busiest.open === 1 ? "issue" : "issues"));
+  [["By status:", summary.by_status],
+   ["By team:", summary.by_team],
+   ["By project:", summary.by_project],
+   ["By priority:", summary.by_priority]
+  ].forEach(function (pair) {
+    if (pair[1].size) {
+      lines.push("");
+      lines.push(pair[0]);
+      pair[1].forEach(function (count, name) {
+        lines.push("  " + name + ": " + count);
+      });
+    }
+  });
+  if (summary.overdue_issues) {
+    lines.push("Overdue aging:");
+    summary.overdue_aging.forEach(function (count, bucket) {
+      lines.push("  " + bucket + ": " + count);
+    });
+  }
+  if (summary.by_assignee.length) {
+    lines.push("");
+    lines.push("Open issues per assignee:");
+    lines.push(padRightCp("assignee", 20) + " " +
+      padLeftCp("open", 5) + " " + padLeftCp("overdue", 7) +
+      " " + padLeftCp("errors", 6) + " " +
+      padLeftCp("warnings", 8));
+    summary.by_assignee.forEach(function (entry) {
+      lines.push(padRightCp(cpSlice(entry.assignee, 20), 20) +
+        " " + padLeftCp(entry.open, 5) + " " +
+        padLeftCp(entry.overdue, 7) + " " +
+        padLeftCp(entry.errors, 6) + " " +
+        padLeftCp(entry.warnings, 8));
+    });
+  }
+  lines.push("");
+  lines.push("Per-issue health table (riskiest first):");
+  lines.push(padRightCp("issue", 12) + " " +
+    padRightCp("title", 28) + " " + padRightCp("state", 9) +
+    " " + padRightCp("status", 14) + " " +
+    padRightCp("assignee", 16) + " " +
+    padLeftCp("errors", 6) + " " + padLeftCp("warnings", 8) +
+    " " + padLeftCp("score", 5) + " " + padRightCp("risk", 6));
+  summary.per_issue.forEach(function (entry) {
+    lines.push(padRightCp(entry.issue, 12) + " " +
+      padRightCp(cpSlice(entry.title, 28), 28) + " " +
+      padRightCp(entry.state, 9) + " " +
+      padRightCp(cpSlice(entry.status, 14), 14) + " " +
+      padRightCp(cpSlice(entry.assignee, 16), 16) + " " +
+      padLeftCp(entry.errors, 6) + " " +
+      padLeftCp(entry.warnings, 8) + " " +
+      padLeftCp(entry.score, 5) + " " +
+      padRightCp(entry.risk, 6));
+  });
+  if (findings.length) {
+    lines.push("");
+    lines.push("Findings by code:");
+    summary.findings_by_code.forEach(function (count, code) {
+      lines.push("  " + code + " x" + count);
+    });
+    lines.push("");
+    lines.push("Findings:");
+    var grouped = new Map();
+    findings.forEach(function (item) {
+      var key = item.severity + "\u0000" + item.code;
+      if (!grouped.has(key))
+        grouped.set(key, { severity: item.severity,
+                           code: item.code, items: [] });
+      grouped.get(key).items.push(item);
+    });
+    var groups = Array.from(grouped.values()).sort(
+      function (a, b) {
+        var rankA = a.severity === "error" ? 0 : 1;
+        var rankB = b.severity === "error" ? 0 : 1;
+        return rankA - rankB ||
+          b.items.length - a.items.length ||
+          cmpPyStr(a.code, b.code);
+      });
+    groups.forEach(function (group) {
+      lines.push("[" + group.severity.toUpperCase() + "] " +
+        group.code + " x" + group.items.length);
+      var shown = opts.verbose ? group.items
+        : group.items.slice(0, opts.max_examples);
+      shown.forEach(function (item) {
+        lines.push("  " + item.issue + ": " + item.message);
+      });
+      if (group.items.length > shown.length)
+        lines.push("  ... and " +
+          (group.items.length - shown.length) +
+          " more (use --verbose)");
+    });
+  } else {
+    lines.push("");
+    lines.push("No findings. This export is clean.");
+  }
+  return lines.join("\n") + "\n";
+}
+
+function renderJson(summary, findings, asOf) {
+  var report = {
+    tool: "linear-issue-doctor", version: VERSION,
+    as_of: isoDay(asOf) + "T" + pad2(asOf.h) + ":" +
+      pad2(asOf.mi) + ":" + pad2(asOf.s),
+    summary: summary,
+    findings: findings.map(function (item) {
+      return { issue: item.issue, code: item.code,
+               severity: item.severity,
+               message: item.message };
+    })
+  };
+  return pyJson(report, 0) + "\n";
+}
+
+function csvField(value) {
+  var text = String(value);
+  if (/[",\r\n]/.test(text))
+    return '"' + text.replace(/"/g, '""') + '"';
+  return text;
+}
+function renderCsv(findings) {
+  var lines = [["issue", "code", "severity", "message"]
+    .map(csvField).join(",")];
+  findings.forEach(function (f) {
+    lines.push([f.issue, f.code, f.severity, f.message]
+      .map(csvField).join(","));
+  });
+  return lines.join("\n") + "\n";
+}
+
+function pickOption(options, names) {
+  for (var i = 0; i < names.length; i++) {
+    if (options[names[i]] !== undefined)
+      return options[names[i]];
+  }
+  return undefined;
+}
+function parsePyInt(value) {
+  var t = asciiDigits(pyStrip(String(value)));
+  if (!/^[+-]?\d(?:_?\d)*$/.test(t)) return null;
+  if (t.replace(/[^0-9]/g, "").length > 4300) return null;
+  return BigInt(t.replace(/_/g, ""));
+}
+function intOption(value, flag, defaultValue) {
+  if (value === undefined || value === null || value === "")
+    return defaultValue;
+  if (typeof value === "number" && Number.isInteger(value))
+    return value;
+  var n = parsePyInt(value);
+  if (n === null) {
+    throw new Error("argument " + flag +
+                    ": invalid int value: " +
+                    pyRepr(String(value)));
+  }
+  return n > 1000000000n ? 1000000000
+    : (n < -1000000000n ? -1000000000 : Number(n));
+}
+function buildRun(inputText, options) {
+  var format = options.format || "text";
+  if (["text", "json", "csv"].indexOf(format) < 0) {
+    throw new Error("argument --format: invalid choice: " +
+      pyRepr(String(format)) +
+      " (choose from 'text', 'json', 'csv')");
+  }
+  if (options.json) format = "json";
+  var failOn = pickOption(options, ["failOn", "fail_on"]);
+  if (failOn !== undefined && failOn !== null &&
+      failOn !== "" &&
+      ["error", "warning", "never"].indexOf(failOn) < 0) {
+    throw new Error("argument --fail-on: invalid choice: " +
+      pyRepr(String(failOn)) +
+      " (choose from 'error', 'warning', 'never')");
+  }
+  var opts = {
+    stale_days: intOption(
+      pickOption(options, ["staleDays", "stale_days"]),
+      "--stale-days", DEFAULT_STALE_DAYS),
+    verbose: !!options.verbose,
+    max_examples: intOption(
+      pickOption(options, ["maxExamples", "max_examples"]),
+      "--max-examples", DEFAULT_MAX_EXAMPLES)
+  };
+  if (opts.stale_days < 0)
+    throw UsageError("--stale-days must be at least 0");
+  if (opts.max_examples < 0)
+    throw UsageError("--max-examples must be at least 0");
+  var asOfRaw = pickOption(options, ["asOf", "as_of"]);
+  var asOf;
+  if (asOfRaw === undefined || asOfRaw === null ||
+      asOfRaw === "") {
+    var now = new Date();
+    asOf = makeDateTime(now.getUTCFullYear(),
+      now.getUTCMonth() + 1, now.getUTCDate(),
+      now.getUTCHours(), now.getUTCMinutes(),
+      now.getUTCSeconds(),
+      now.getUTCMilliseconds() * 1000, 0);
+  } else {
+    asOf = parseTimestamp(String(asOfRaw));
+    if (asOf === null) {
+      throw UsageError("--as-of " + pyRepr(String(asOfRaw)) +
+                       " is not a readable date");
+    }
+  }
+  var parsed = parseCsvText(inputText, asOf);
+  var findings = parsed.findings.concat(
+    audit(parsed.issues, asOf, opts));
+  var summary = summarize(parsed.issues, findings, asOf, opts);
+  return { format: format, findings: findings,
+           summary: summary, opts: opts, asOf: asOf };
+}
+// window.runTool(inputText, options): inputText is the Linear
+// issue CSV export. Options mirror the CLI flags: format
+// ("text", "json" or "csv"), json, check, strict, failOn,
+// staleDays, asOf, verbose and maxExamples. Snake case
+// spellings of the option names are accepted too. check,
+// strict and failOn only set the CLI exit code, so they
+// never change the printed report. Fatal errors return a
+// string starting with "ERROR: ".
+window.runTool = function (inputText, options) {
+  options = options || {};
+  try {
+    var run = buildRun(inputText, options);
+    if (run.format === "json")
+      return renderJson(run.summary, run.findings, run.asOf);
+    if (run.format === "csv") return renderCsv(run.findings);
+    return renderText(run.summary, run.findings, run.opts,
+                      run.asOf);
+  } catch (e) {
+    return "ERROR: " + e.message + "\n";
+  }
+};
+</script>
+<script>
+var SAMPLE = "ID,Team,Title,Description,Status,Estimate,Priority,Project,Creator,Assignee,Labels,Cycle Number,Cycle Name,Cycle Start,Cycle End,Created,Updated,Started,Triaged,Completed,Canceled,Archived,Due Date,Parent issue,SLA Status\nENG-101,Engineering,Build homepage,Users land on the home page.,In Progress,3,High,Website,Ana Ruiz,Ana Ruiz,web,12,Cycle 12,2026-12-14,2026-12-28,2026-12-01,2026-12-20,2026-12-02,2026-12-01,,,,2026-12-10,,\nENG-102,Engineering,Fix checkout bug,Users land on the home page.,In Progress,3,High,Website,Ana Ruiz,Ana Ruiz,bug,12,Cycle 12,2026-12-14,2026-12-28,2026-11-25,2026-12-18,2026-11-26,2026-11-25,,,,2026-12-05,,\nENG-103,Engineering,Migrate product data,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Ana Ruiz,data,12,Cycle 12,2026-12-14,2026-12-28,2026-11-01,2026-11-15,,2026-11-01,,,,2026-11-20,,\nENG-104,Engineering,Redesign footer,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Ana Ruiz,design,12,Cycle 12,2026-12-14,2026-12-28,2026-09-01,2026-12-20,,2026-09-01,,,,2026-10-01,,\nENG-105,Engineering,Write help articles,Users land on the home page.,In Progress,3,High,Website,Ana Ruiz,Sara Kim,docs,12,Cycle 12,2026-12-14,2026-12-28,2026-12-05,2026-12-21,2026-12-06,2026-12-05,,,,2026-12-15,,\nENG-106,Engineering,Write launch post,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Sara Kim,copy,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-10,,\nENG-107,Engineering,Write launch post,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Tom Reed,copy,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-11,,\nENG-108,Engineering,Triage support inbox,Users land on the home page.,Todo,,No priority,,Ana Ruiz,,support,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-05,,\nENG-109,Engineering,Fix payment webhook,Users land on the home page.,In Progress,3,Urgent,Website,Ana Ruiz,Maya Chen,payments,12,Cycle 12,2026-12-14,2026-12-28,2026-12-05,2026-12-10,2026-12-06,2026-12-05,,,,2027-01-06,,\nENG-110,Engineering,Import vendor catalog,Users land on the home page.,In Progress,3,High,Website,Ana Ruiz,Tom Reed,blocked,12,Cycle 12,2026-12-14,2026-12-28,2026-11-12,2026-11-20,2026-11-13,2026-11-12,,,,2027-01-07,,\nENG-111,Engineering,Polish onboarding screen,Users land on the home page.,In Progress,3,High,Mobile,Ana Ruiz,Sara Kim,Bug,12,Cycle 12,2026-12-07,2026-12-20,2026-12-10,2026-12-22,2026-12-11,2026-12-10,,,,2027-01-06,,\nENG-112,Engineering,Rewrite search indexer,Users land on the home page.,In Progress,55,High,Website,Ana Ruiz,Maya Chen,search,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-08,,\nENG-113,Engineering,Ship pricing page,Users land on the home page.,Done,3,High,Website,Ana Ruiz,Sara Kim,release,12,Cycle 12,2026-12-01,2026-12-14,2026-12-01,2026-12-18,2026-12-02,2026-12-01,2026-12-18,,,2026-12-12,,\nENG-114,Engineering,Close vendor account,Users land on the home page.,Done,3,High,Website,Ana Ruiz,Maya Chen,ops,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-16,2026-12-16,2026-12-15,2026-12-10,,,2026-12-20,,\nENG-115,Engineering,Draft hiring plan,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Maya Chen,ops,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-10,2026-12-16,2026-12-15,,,,2027-01-15,,\nENG-116,Engineering,Launch beta program,Users land on the home page.,In Progress,3,High,Mobile,Ana Ruiz,Tom Reed,beta,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-12,2026-12-13,,,,2027-01-10,,\nENG-117,Engineering,Drop legacy import,Users land on the home page.,Canceled,3,High,Website,Ana Ruiz,Tom Reed,cleanup,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-18,,2026-12-15,2026-12-18,2026-12-10,,2026-12-20,,\nENG-118,Engineering,Fix signup form,Users land on the home page.,In Progress,3,High,Website,Ana Ruiz,Tom Reed,bug,12,Cycle 12,2026-12-14,2026-12-28,2026-12-10,2026-12-20,2026-12-11,2026-12-10,2026-12-20,,,2026-12-22,,\nENG-119,Engineering,Archive old campaigns,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Ana Ruiz,marketing,12,Cycle 12,2026-12-14,2026-12-28,2026-12-10,2026-12-20,,2026-12-10,,2026-12-20,,2027-01-04,,\nENG-120,Engineering,Publish changelog,Users land on the home page.,Done,3,High,Website,Ana Ruiz,Sara Kim,release,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-20,2026-12-16,2026-12-15,,,,2027-01-04,,\nENG-121,Engineering,Book photo shoot,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Ana Ruiz,media,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-08,ENG-999,\nENG-122,Engineering,Update pricing FAQ,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Maya Chen,docs,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-07,ENG-113,\nENG-123,Engineering,Loop issue,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Ana Ruiz,ops,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-08,ENG-123,\nENG-124,Engineering,Restore customer export,Users land on the home page.,In Progress,3,Urgent,Website,Ana Ruiz,Sara Kim,support,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-23,2026-12-16,2026-12-15,,,,2027-01-09,,Breached\nENG-125,Engineering,Estimate the migration,Users land on the home page.,In Progress,three,High,Website,Ana Ruiz,Tom Reed,data,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-10,,\nENG-126,Engineering,Import customer list,Users land on the home page.,In Progress,3,High,Mobile,Ana Ruiz,Sara Kim,data,12,Cycle 12,2026-12-14,2026-12-28,not-a-date,2027-02-01,,,,,,2027-03-01,,\nENG-101,Engineering,Copy of homepage issue,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Ana Ruiz,web,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-16,,\n,Engineering,No id issue,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Sara Kim,ops,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-17,,\nENG-129,Engineering,,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Tom Reed,ops,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-18,,\nENG-130,Engineering,File expense report,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Sara Kim,finance,12,Cycle 12,2026-12-14,2026-12-28,2026-12-20,2026-12-22,,2026-12-20,,,,2026-12-18,,\nENG-131,Engineering,Plan sprint review,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Maya Chen,ops,12,Cycle 12,2026-12-20,2026-12-14,2026-12-15,2026-12-22,2026-12-16,2026-12-15,,,,2027-01-10,,\nENG-132,Engineering,Review analytics setup,Users land on the home page.,Triage,0,High,Website,Ana Ruiz,Tom Reed,data,12,Cycle 12,2026-12-14,2026-12-28,2026-12-10,2026-12-22,,,,,,2027-01-07,,\nENG-133,Engineering,Old landing page copy,Users land on the home page.,Todo,3,High,Website,Ana Ruiz,Ana Ruiz,copy,12,Cycle 12,2026-12-14,2026-12-28,2026-12-10,2026-12-20,,2026-12-10,,,2026-12-20,2027-01-04,,\nENG-134,Engineering,Drop old webhook,Users land on the home page.,Canceled,3,High,Website,Ana Ruiz,Maya Chen,cleanup,12,Cycle 12,2026-12-14,2026-12-28,2026-12-15,2026-12-20,2026-12-16,2026-12-15,,,,2027-01-04,,\nENG-999,only,three\n";
+var inputEl = document.getElementById("input");
+var outEl = document.getElementById("out");
+var formatEl = document.getElementById("opt-format");
+var asOfEl = document.getElementById("opt-as-of");
+var staleDaysEl = document.getElementById("opt-stale-days");
+var failOnEl = document.getElementById("opt-fail-on");
+var maxEl = document.getElementById("opt-max");
+var jsonEl = document.getElementById("opt-json");
+var checkEl = document.getElementById("opt-check");
+var strictEl = document.getElementById("opt-strict");
+var verboseEl = document.getElementById("opt-verbose");
+var lastReport = "";
+function loadFile(f, thenRun) {
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    inputEl.value = String(reader.result || "");
+    if (thenRun) runNow();
+  };
+  reader.readAsText(f);
+}
+document.getElementById("file").addEventListener("change", function (ev) {
+  loadFile(ev.target.files && ev.target.files[0], false);
+});
+inputEl.addEventListener("dragover", function (ev) {
+  ev.preventDefault();
+});
+inputEl.addEventListener("drop", function (ev) {
+  ev.preventDefault();
+  var files = ev.dataTransfer && ev.dataTransfer.files;
+  if (files && files.length) loadFile(files[0], true);
+  else if (ev.dataTransfer) {
+    var text = ev.dataTransfer.getData("text/plain");
+    if (text) { inputEl.value = text; runNow(); }
+  }
+});
+function currentOptions() {
+  return {
+    format: formatEl.value,
+    asOf: asOfEl.value === "" ? undefined : asOfEl.value,
+    staleDays: staleDaysEl.value,
+    failOn: failOnEl.value,
+    maxExamples: maxEl.value,
+    json: jsonEl.checked,
+    check: checkEl.checked,
+    strict: strictEl.checked,
+    verbose: verboseEl.checked
+  };
+}
+function runNow() {
+  try {
+    lastReport = window.runTool(inputEl.value, currentOptions());
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+}
+function loadSample() {
+  inputEl.value = SAMPLE;
+  formatEl.value = "text";
+  asOfEl.value = "2026-12-24";
+  staleDaysEl.value = "30";
+  failOnEl.value = "error";
+  maxEl.value = "5";
+  jsonEl.checked = false;
+  checkEl.checked = false;
+  strictEl.checked = false;
+  verboseEl.checked = false;
+}
+function downloadText(text, name) {
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+document.getElementById("sample").addEventListener("click", function () {
+  loadSample();
+  runNow();
+});
+document.getElementById("run").addEventListener("click", runNow);
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  var isJson = jsonEl.checked || formatEl.value === "json";
+  downloadText(text, isJson
+    ? "linear-issue-report.json"
+    : (formatEl.value === "csv" ? "linear-issue-report.csv"
+                                : "linear-issue-report.txt"));
+});
+loadSample();
+runNow();
+</script>
+</body>
+</html>
