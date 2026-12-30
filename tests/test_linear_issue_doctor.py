@@ -493,6 +493,29 @@ class TestDateOrder(unittest.TestCase):
 
 
 class TestOpenHygiene(unittest.TestCase):
+    def test_missing_status_on_open_issue(self):
+        for status in ("", "  "):
+            with self.subTest(status=status):
+                _, findings = audit_rows([make_row(status=status)])
+                self.assertEqual(codes(findings), ["missing-status"])
+                self.assertEqual(findings[0].severity, "warning")
+
+    def test_blank_status_on_closed_issue(self):
+        for field in ("completed", "canceled", "archived"):
+            with self.subTest(field=field):
+                row = make_row(status="", **{field: "2026-12-20"})
+                _, findings = audit_rows([row])
+                self.assertNotIn("missing-status", codes(findings))
+
+    def test_status_column_not_exported(self):
+        issues, findings = audit_text("ID,Title\nENG-1,Update docs\n")
+        self.assertTrue(issues[0]["is_open"])
+        self.assertNotIn("missing-status", codes(findings))
+
+    def test_custom_status_is_not_missing(self):
+        _, findings = audit_rows([make_row(status="Frobnicate")])
+        self.assertNotIn("missing-status", codes(findings))
+
     def test_overdue_open(self):
         issues, findings = audit_rows([make_row(due="2026-12-20")])
         self.assertIn("overdue-open", codes(findings))

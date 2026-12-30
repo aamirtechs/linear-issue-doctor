@@ -717,6 +717,12 @@ def audit(issues, as_of, opts=None):
         silent_days = ((as_of - last_touch).days
                        if last_touch is not None else None)
 
+        if is_open and issue["has_status_column"] \
+                and status_class == "missing":
+            add(issue, "missing-status", "warning",
+                "open issue has no status, so it may be "
+                "missing from board views")
+
         # Status and date contradictions.
         if status_class == "done" \
                 and issue["has_completed_column"] \

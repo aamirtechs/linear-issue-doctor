@@ -294,6 +294,8 @@ Errors:
 
 Warnings:
 
+* `missing-status`: an open issue has a blank Status.
+  Not checked when the export omits the column.
 * `stale-open`: open and not updated for at least
   `--stale-days` (default 30, exactly 30 counts).
   Falls back to the created date when there is no
@@ -437,7 +439,7 @@ exports over time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-145 tests, zero dependencies. Examples live in
+149 tests, zero dependencies. Examples live in
 `examples/` and are covered by the test suite, so the
 numbers in this README cannot drift silently.
 
