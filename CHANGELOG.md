@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* Warn about open issues with a blank status when the
+  export includes a status column.
+
 ## 1.0.0 - 2026-12-24
 
 Initial release.
