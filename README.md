@@ -132,6 +132,7 @@ cat export.csv | python3 linear_issue_doctor.py -
 | `--strict` | off | Exit 1 on warnings as well as errors |
 | `--fail-on error\|warning\|never` | `error` | Fail level; `--strict` and `--check` override it |
 | `--stale-days DAYS` | `30` | Days with no update before an open issue is stale; exactly this many counts |
+| `--estimate-max N` | `21` | Highest accepted estimate for open issues. `N` must be a non-negative integer. A zero estimate always warns. |
 | `--as-of YYYY-MM-DD` | now | Judge overdue, staleness, cycle, and future dates as of this date |
 | `--verbose` | off | Show every finding, not just examples |
 | `--max-examples N` | `5` | Example findings per check code in text mode |
@@ -321,9 +322,10 @@ Warnings:
   Linear priority, in word or numeric form.
 * `missing-project-open`: open and belonging to no
   project, so project progress reports never count it.
-* `estimate-outlier`: an open estimate of 0 or above
-  21 points, outside the usual Fibonacci range, so
-  it reads as a placeholder or a fat fingered value.
+* `estimate-outlier`: an open issue has an estimate
+  of 0 or more than `--estimate-max` (default 21).
+  The warning names the flag and its value when the
+  limit differs from 21.
 * `duplicate-title-open`: the same normalized title
   on another open issue in the same team and project,
   so the backlog carries the same work twice. The
@@ -413,10 +415,10 @@ exports over time, not a grade.
   parent look missing. A parent closed over an open
   sub-issue errors, because both rows are in the file
   and they contradict each other.
-* Estimate outliers use the common 1 to 21 point
-  Fibonacci range. Teams on a wider scale will see
-  warnings on their largest issues; the check is a
-  warning for exactly that reason.
+* The default estimate limit follows the common
+  Fibonacci scale. For a wider scale, use for example
+  `--estimate-max 60` to accept estimates up to and
+  including 60 points.
 * Completed late and past-cycle checks are judged by
   calendar day. An issue completed on its due date,
   or on the last day of its cycle, is on time.
@@ -439,7 +441,7 @@ exports over time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-149 tests, zero dependencies. Examples live in
+152 tests, zero dependencies. Examples live in
 `examples/` and are covered by the test suite, so the
 numbers in this README cannot drift silently.
 
