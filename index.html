@@ -44,6 +44,7 @@ footer a{color:var(--navy)}
 <div><label for="opt-format">Output <span class="hint">(--format)</span></label><select id="opt-format"><option value="text">Text</option><option value="json">JSON</option><option value="csv">CSV</option></select></div>
 <div><label for="opt-as-of">As of <span class="hint">(--as-of)</span></label><input type="text" id="opt-as-of" placeholder="YYYY-MM-DD"></div>
 <div><label for="opt-stale-days">Stale days <span class="hint">(--stale-days)</span></label><input type="text" id="opt-stale-days" value="30"></div>
+<div><label for="opt-estimate-max">Estimate max <span class="hint">(--estimate-max)</span></label><input type="text" inputmode="numeric" id="opt-estimate-max" value="21"></div>
 <div><label for="opt-fail-on">Fail on <span class="hint">(--fail-on)</span></label><select id="opt-fail-on"><option value="error">Error</option><option value="warning">Warning</option><option value="never">Never</option></select></div>
 <div><label for="opt-max">Max examples <span class="hint">(--max-examples)</span></label><input type="number" id="opt-max" step="1" value="5"></div>
 </div>
@@ -627,6 +628,7 @@ function slaIsBreached(text) {
 }
 function defaultOpts() {
   return { stale_days: DEFAULT_STALE_DAYS,
+           estimate_max: ESTIMATE_MAX,
            max_examples: DEFAULT_MAX_EXAMPLES,
            verbose: false };
 }
@@ -863,6 +865,10 @@ function parseCsvText(text, asOf) {
 
 function audit(issues, asOf, opts) {
   var staleDays = opts.stale_days;
+  var estimateMax = opts.estimate_max;
+  var estimateRange = "usual 1 to " + ESTIMATE_MAX + " point range";
+  if (estimateMax !== ESTIMATE_MAX)
+    estimateRange = "configured range (--estimate-max " + estimateMax + ")";
   var findings = [];
   function add(issue, code, severity, message) {
     findings.push({ issue: issue.issue_id, code: code,
@@ -1059,11 +1065,11 @@ function audit(issues, asOf, opts) {
           "progress reports never count it");
       if (issue.estimate !== null &&
           (issue.estimate === 0 ||
-           issue.estimate > ESTIMATE_MAX))
+           issue.estimate > estimateMax))
         add(issue, "estimate-outlier", "warning",
           "estimate " + issue.estimate_display +
-          " is outside the usual 1 to " + ESTIMATE_MAX +
-          " point range, so it reads as a placeholder " +
+          " is outside the " + estimateRange +
+          ", so it reads as a placeholder " +
           "or a fat fingered value");
       if (issue.priority_level === "urgent" &&
           silentDays !== null &&
@@ -1601,6 +1607,9 @@ function intOption(value, flag, defaultValue) {
                     ": invalid int value: " +
                     pyRepr(String(value)));
   }
+  // The estimate limit is compared and printed verbatim, not a slice bound.
+  if (flag === "--estimate-max")
+    return n > Number.MAX_SAFE_INTEGER ? n : Number(n);
   return n > 1000000000n ? 1000000000
     : (n < -1000000000n ? -1000000000 : Number(n));
 }
@@ -1624,6 +1633,9 @@ function buildRun(inputText, options) {
     stale_days: intOption(
       pickOption(options, ["staleDays", "stale_days"]),
       "--stale-days", DEFAULT_STALE_DAYS),
+    estimate_max: intOption(
+      pickOption(options, ["estimateMax", "estimate_max"]),
+      "--estimate-max", ESTIMATE_MAX),
     verbose: !!options.verbose,
     max_examples: intOption(
       pickOption(options, ["maxExamples", "max_examples"]),
@@ -1631,6 +1643,8 @@ function buildRun(inputText, options) {
   };
   if (opts.stale_days < 0)
     throw UsageError("--stale-days must be at least 0");
+  if (opts.estimate_max < 0)
+    throw UsageError("--estimate-max must be at least 0");
   if (opts.max_examples < 0)
     throw UsageError("--max-examples must be at least 0");
   var asOfRaw = pickOption(options, ["asOf", "as_of"]);
@@ -1660,7 +1674,7 @@ function buildRun(inputText, options) {
 // window.runTool(inputText, options): inputText is the Linear
 // issue CSV export. Options mirror the CLI flags: format
 // ("text", "json" or "csv"), json, check, strict, failOn,
-// staleDays, asOf, verbose and maxExamples. Snake case
+// staleDays, estimateMax, asOf, verbose and maxExamples. Snake case
 // spellings of the option names are accepted too. check,
 // strict and failOn only set the CLI exit code, so they
 // never change the printed report. Fatal errors return a
@@ -1686,6 +1700,7 @@ var outEl = document.getElementById("out");
 var formatEl = document.getElementById("opt-format");
 var asOfEl = document.getElementById("opt-as-of");
 var staleDaysEl = document.getElementById("opt-stale-days");
+var estimateMaxEl = document.getElementById("opt-estimate-max");
 var failOnEl = document.getElementById("opt-fail-on");
 var maxEl = document.getElementById("opt-max");
 var jsonEl = document.getElementById("opt-json");
@@ -1722,6 +1737,7 @@ function currentOptions() {
     format: formatEl.value,
     asOf: asOfEl.value === "" ? undefined : asOfEl.value,
     staleDays: staleDaysEl.value,
+    estimateMax: estimateMaxEl.value,
     failOn: failOnEl.value,
     maxExamples: maxEl.value,
     json: jsonEl.checked,
@@ -1744,6 +1760,7 @@ function loadSample() {
   formatEl.value = "text";
   asOfEl.value = "2026-12-24";
   staleDaysEl.value = "30";
+  estimateMaxEl.value = String(ESTIMATE_MAX);
   failOnEl.value = "error";
   maxEl.value = "5";
   jsonEl.checked = false;

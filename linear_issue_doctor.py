@@ -85,9 +85,8 @@ URGENT_STALE_DAYS = 7
 # An issue still in Triage this many days after it was
 # created has missed the point of triage.
 TRIAGE_OLD_DAYS = 7
-# Linear estimate scales commonly top out at 21 points
-# on a Fibonacci scale. Zero and anything above this
-# read as placeholder or fat fingered estimates.
+# Default to the common Fibonacci scale. Zero is an
+# outlier regardless of the configured maximum.
 ESTIMATE_MAX = 21
 # Concentration: at least this many overdue issues in
 # the file, at least this many held by one assignee,
@@ -453,6 +452,7 @@ def default_opts():
     """Return the default audit options."""
     return {
         "stale_days": DEFAULT_STALE_DAYS,
+        "estimate_max": ESTIMATE_MAX,
         "max_examples": DEFAULT_MAX_EXAMPLES,
         "verbose": False,
     }
@@ -677,6 +677,10 @@ def audit(issues, as_of, opts=None):
     if opts is None:
         opts = default_opts()
     stale_days = opts["stale_days"]
+    estimate_max = opts.get("estimate_max", ESTIMATE_MAX)
+    estimate_range = "usual 1 to %d point range" % ESTIMATE_MAX
+    if estimate_max != ESTIMATE_MAX:
+        estimate_range = "configured range (--estimate-max %d)" % estimate_max
     findings = []
 
     def add(issue, code, severity, message):
@@ -920,13 +924,11 @@ def audit(issues, as_of, opts=None):
                     "count it")
             if issue["estimate"] is not None and (
                     issue["estimate"] == 0
-                    or issue["estimate"] > ESTIMATE_MAX):
+                    or issue["estimate"] > estimate_max):
                 add(issue, "estimate-outlier", "warning",
-                    "estimate %s is outside the usual "
-                    "1 to %d point range, so it reads "
-                    "as a placeholder or a fat fingered "
-                    "value" % (issue["estimate"],
-                               ESTIMATE_MAX))
+                    "estimate %s is outside the %s, so it reads "
+                    "as a placeholder or a fat fingered value"
+                    % (issue["estimate"], estimate_range))
             if issue["priority_level"] == "urgent" \
                     and silent_days is not None \
                     and silent_days >= URGENT_STALE_DAYS:
@@ -1482,6 +1484,11 @@ def build_parser():
         help="an open issue not updated for at least "
         "this many days is stale (default: 30)")
     parser.add_argument(
+        "--estimate-max", type=int, metavar="N",
+        default=ESTIMATE_MAX,
+        help="highest accepted estimate for open issues "
+        "(default: %(default)s); zero always warns")
+    parser.add_argument(
         "--as-of", default=None,
         help="date to compare created, updated, "
         "completed, cycle, and due dates against, for "
@@ -1525,6 +1532,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     for name, value in (
             ("--stale-days", args.stale_days),
+            ("--estimate-max", args.estimate_max),
             ("--max-examples", args.max_examples)):
         if value < 0:
             print("error: %s must be at least 0" % name,
@@ -1538,6 +1546,7 @@ def main(argv=None):
     opts = default_opts()
     opts.update({
         "stale_days": args.stale_days,
+        "estimate_max": args.estimate_max,
         "max_examples": args.max_examples,
         "verbose": args.verbose,
     })

@@ -609,8 +609,23 @@ class TestOpenHygiene(unittest.TestCase):
         self.assertNotIn("unestimated-open", codes(findings))
 
     def test_estimate_outlier_huge(self):
-        issues, findings = audit_rows([make_row(estimate="55")])
-        self.assertIn("estimate-outlier", codes(findings))
+        rows = [make_row(estimate="55")]
+        _, findings = audit_rows(rows)
+        self.assertEqual(codes(findings), ["estimate-outlier"])
+        self.assertEqual(findings[0].severity, "warning")
+        self.assertEqual(findings[0].message,
+                         "estimate 55 is outside the usual 1 to 21 point "
+                         "range, so it reads as a placeholder or a fat "
+                         "fingered value")
+        _, findings = audit_rows(rows, estimate_max=60)
+        self.assertEqual(findings, [])
+
+    def test_custom_estimate_max_is_inclusive(self):
+        _, findings = audit_rows([make_row(estimate="60")], estimate_max=60)
+        self.assertEqual(findings, [])
+        _, findings = audit_rows([make_row(estimate="61")], estimate_max=60)
+        self.assertEqual(codes(findings), ["estimate-outlier"])
+        self.assertIn("--estimate-max 60", findings[0].message)
 
     def test_estimate_at_max_clean(self):
         issues, findings = audit_rows([make_row(estimate="21")])
@@ -997,6 +1012,24 @@ class TestCli(unittest.TestCase):
         code, out, err = self.run_cli(
             [self.example("clean.csv"), "--stale-days", "-1"])
         self.assertEqual(code, 2)
+
+    def test_raised_estimate_max_still_warns_on_zero(self):
+        code, out, err = self.run_cli(
+            [self.example("warnings-only.csv"), "--as-of", "2026-12-24",
+             "--estimate-max", "60", "--json"])
+        self.assertEqual(code, 0)
+        outliers = [f for f in json.loads(out)["findings"]
+                    if f["code"] == "estimate-outlier"]
+        self.assertEqual([f["issue"] for f in outliers], ["ENG-311"])
+        self.assertEqual(outliers[0]["severity"], "warning")
+        self.assertIn("--estimate-max 60", outliers[0]["message"])
+
+    def test_negative_estimate_max_exit_two(self):
+        code, out, err = self.run_cli(
+            [self.example("clean.csv"), "--estimate-max", "-1"])
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertIn("--estimate-max must be at least 0", err)
 
     def test_not_a_linear_export_exit_two(self):
         with tempfile.NamedTemporaryFile(
